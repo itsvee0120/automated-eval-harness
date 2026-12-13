@@ -1,0 +1,20 @@
+# Local-only project docs (not committed)
+CLAUDE.md
+PLAN.md
+ASSIGNMENT.md
+.claude/
+
+# Secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Eval outputs
+results/
