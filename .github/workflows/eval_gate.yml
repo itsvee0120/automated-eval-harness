@@ -1,0 +1,66 @@
+name: Eval Gate
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  eval-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run tests
+        run: uv run pytest -v
+
+      # The job is failed by the last step, so the comment is posted first.
+      - name: Run eval harness
+        id: harness
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: uv run python -m src.harness
+
+      # Forked PRs get no secrets and a read-only token, so this step fails for them.
+      - name: Comment report on the PR
+        if: ${{ !cancelled() }}
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const path = 'results/report.md';
+            const body = fs.existsSync(path)
+              ? fs.readFileSync(path, 'utf8')
+              : '## Eval gate: 🔴 PR BLOCKED\n\nThe harness did not produce a report. See the workflow log.';
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
+
+      - name: Upload results for the dashboard
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eval-results
+          path: results/
+          if-no-files-found: ignore
+
+      - name: Enforce the gate
+        if: ${{ !cancelled() && steps.harness.outcome != 'success' }}
+        run: |
+          echo "Eval gate failed. See the PR comment for details."
+          exit 1
